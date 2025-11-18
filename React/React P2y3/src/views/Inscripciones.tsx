@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import Select from 'react-select';
-import { RefreshCw } from 'lucide-react';
 
 type Alumno = {
   id: number;
@@ -28,6 +28,7 @@ type AlumnoInscrito = {
 };
 
 const Inscripciones = () => {
+  const location = useLocation();
   const [cursos, setCursos] = useState<Curso[]>([]);
   const [selectedAlumno, setSelectedAlumno] = useState("");
   const [selectedCurso, setSelectedCurso] = useState("");
@@ -35,27 +36,25 @@ const Inscripciones = () => {
   const [message, setMessage] = useState("");
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
-  // Estados para modal de alumnos por curso
+  // Estados para Infinite Scroll
+  const [opcionesAlumnos, setOpcionesAlumnos] = useState<{ value: number; label: string }[]>([]);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [isLoadingAlumnos, setIsLoadingAlumnos] = useState(false);
+
+  // Estados para modal de cursos
   const [mostrarModalCurso, setMostrarModalCurso] = useState(false);
   const [cursoSeleccionadoModal, setCursoSeleccionadoModal] = useState<Curso | null>(null);
   const [alumnosDelCurso, setAlumnosDelCurso] = useState<AlumnoInscrito[]>([]);
   const [loadingAlumnos, setLoadingAlumnos] = useState(false);
 
-  // Estados para Infinite Scroll
-  const [opcionesAlumnos, setOpcionesAlumnos] = useState<{ value: number; label: string }[]>([]);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
-  const [isLoadingAlumnos, setIsLoadingAlumnos] = useState(false);
-  const [isRefreshingAlumnos, setIsRefreshingAlumnos] = useState(false);
-
   // Función para refrescar la lista completa de alumnos
   const refrescarListaAlumnos = async () => {
-    setIsRefreshingAlumnos(true);
     // Limpiar el estado actual
     setOpcionesAlumnos([]);
     setNextCursor(null);
 
     try {
-      const url = `http://localhost:8000/users/all?limit=20`;
+      const url = `http://localhost:8000/users/all?limit=20&user_type=Alumno`;
       const token = localStorage.getItem("token");
       const response = await fetch(url, {
         headers: {
@@ -65,12 +64,12 @@ const Inscripciones = () => {
 
       const data = await response.json();
 
-      if (data.users && Array.isArray(data.users)) {
-        const soloAlumnos = data.users.filter((user: Alumno) =>
-          user.type.toLowerCase().includes("alumno")
-        );
+      console.log("Datos recibidos en refrescarListaAlumnos:", data);
 
-        const newOptions = soloAlumnos.map((alumno: Alumno) => ({
+      if (data.users && Array.isArray(data.users)) {
+        console.log("Total alumnos recibidos:", data.users.length);
+
+        const newOptions = data.users.map((alumno: Alumno) => ({
           value: alumno.id,
           label: `${alumno.firstname} ${alumno.lastname} - DNI: ${alumno.dni}`,
         }));
@@ -80,8 +79,6 @@ const Inscripciones = () => {
       }
     } catch (error) {
       console.error("Error refrescando alumnos:", error);
-    } finally {
-      setIsRefreshingAlumnos(false);
     }
   };
 
@@ -595,57 +592,9 @@ const Inscripciones = () => {
 
         <div style={formGridStyle}>
           <div>
-<<<<<<< Updated upstream
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <label style={{ ...labelStyle, marginBottom: '0' }}>
-                 Seleccionar Alumno
-              </label>
-              <button
-                onClick={refrescarListaAlumnos}
-                disabled={isRefreshingAlumnos}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  border: '1px solid #d1d5db',
-                  background: 'white',
-                  cursor: isRefreshingAlumnos ? 'not-allowed' : 'pointer',
-                  fontSize: '13px',
-                  fontWeight: '500',
-                  color: '#6b7280',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  transition: 'all 0.2s',
-                  opacity: isRefreshingAlumnos ? 0.6 : 1,
-                }}
-                onMouseEnter={(e) => {
-                  if (!isRefreshingAlumnos) {
-                    e.currentTarget.style.background = '#f9fafb';
-                    e.currentTarget.style.borderColor = '#9ca3af';
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!isRefreshingAlumnos) {
-                    e.currentTarget.style.background = 'white';
-                    e.currentTarget.style.borderColor = '#d1d5db';
-                  }
-                }}
-                title="Refrescar lista de alumnos"
-              >
-                <RefreshCw
-                  size={14}
-                  style={{
-                    animation: isRefreshingAlumnos ? 'spin 1s linear infinite' : 'none'
-                  }}
-                />
-                {isRefreshingAlumnos ? 'Actualizando...' : 'Refrescar'}
-              </button>
-            </div>
-=======
             <label style={labelStyle}>
-              Seleccionar Alumno
+               Seleccionar Alumno
             </label>
->>>>>>> Stashed changes
             <Select
               options={opcionesAlumnos}
               value={opcionesAlumnos.find(op => op.value === parseInt(selectedAlumno)) || null}

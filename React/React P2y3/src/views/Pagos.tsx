@@ -1,16 +1,12 @@
 import { useEffect, useState } from "react";
 import Select from 'react-select';
+import toast, { Toaster } from 'react-hot-toast';
 
 // Tipos
 interface Usuario {
   id: number;
   firstname: string;
   lastname: string;
-}
-
-interface Curso {
-  id: number;
-  name: string;
 }
 
 interface Pago {
@@ -31,35 +27,16 @@ interface AlumnoPagos {
   alDia: boolean;
 }
 
-// Interfaces para datos de la API
-interface PagoAPI {
-  id_pago: number;
-  monto: number;
-  fecha_de_pago: string;
-  mes_pagado: string;
-  alumno: string;
-  curso_afectado: string;
-}
-
-interface UsuarioAPI {
-  id: number;
-  firstname: string;
-  lastname: string;
-  dni?: number;
-}
-
 const Pagos = () => {
-  const [cursos, setCursos] = useState<Curso[]>([]);
   const [pagos, setPagos] = useState<Pago[]>([]);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
   const [usuarioPago, setUsuarioPago] = useState("");
-  const [cursoPago, setCursoPago] = useState("");
   const [monto, setMonto] = useState("");
   const [mesPago, setMesPago] = useState("");
 
   // Estados para búsqueda de alumno
-  const [dniBusqueda, setDniBusqueda] = useState("");
+  const [alumnoSeleccionadoParaBusqueda, setAlumnoSeleccionadoParaBusqueda] = useState<{ value: number; label: string } | null>(null);
   const [alumnoEncontrado, setAlumnoEncontrado] = useState<AlumnoPagos | null>(null);
   const [mostrarModalAlumno, setMostrarModalAlumno] = useState(false);
 
@@ -69,27 +46,34 @@ const Pagos = () => {
   // Estado para manejar el colapso de pagos realizados
   const [mostrarPagosRealizados, setMostrarPagosRealizados] = useState(false);
 
-  // Estados para Infinite Scroll
+  // Estados para Infinite Scroll y búsqueda
   const [opcionesUsuarios, setOpcionesUsuarios] = useState<{ value: number; label: string }[]>([]);
   const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
 
-  // Usar el ciclo lectivo 2025 para calcular el mes actual
-  const mesActual = (() => {
-    const fechaActual = new Date();
-    const mesNumero = (fechaActual.getMonth() + 1).toString().padStart(2, '0');
-    return `2025-${mesNumero}`;
-  })();
+  // Forzar el año del ciclo lectivo 2025
+  const cicloLectivo = 2025;
+  const fechaActual = new Date();
+  const mesNumeroActual = fechaActual.getMonth() + 1; // 1-12
+  const mesActualFormatted = mesNumeroActual.toString().padStart(2, '0');
+  const mesActual = `${cicloLectivo}-${mesActualFormatted}`;
 
-  // Función para cargar usuarios con paginación
-  const fetchUsers = async (lastSeenId?: number) => {
+  // Función para cargar usuarios con paginación y búsqueda (solo alumnos)
+  const fetchUsers = async (searchTerm: string = "", lastSeenId?: number) => {
     if (isLoadingUsers) return;
 
     setIsLoadingUsers(true);
     try {
-      const url = lastSeenId
-        ? `http://localhost:8000/users/all?limit=20&last_seen_id=${lastSeenId}&user_type=Alumno`
-        : `http://localhost:8000/users/all?limit=20&user_type=Alumno`;
+      let url = `http://localhost:8000/user/alumnos?limit=20`;
+
+      if (searchTerm) {
+        url += `&search=${encodeURIComponent(searchTerm)}`;
+      }
+
+      if (lastSeenId) {
+        url += `&last_seen_id=${lastSeenId}`;
+      }
 
       const response = await fetch(url, {
         headers: {
@@ -105,7 +89,12 @@ const Pagos = () => {
           label: `${u.firstname} ${u.lastname}`,
         }));
 
-        setOpcionesUsuarios((prev) => [...prev, ...newOptions]);
+        // Si hay término de búsqueda, reemplazar; si no, agregar (scroll infinito)
+        if (searchTerm) {
+          setOpcionesUsuarios(newOptions);
+        } else {
+          setOpcionesUsuarios((prev) => [...prev, ...newOptions]);
+        }
         setNextCursor(data.next_cursor || null);
       }
     } catch (error) {
@@ -118,149 +107,144 @@ const Pagos = () => {
   // Handler para cargar más usuarios al hacer scroll
   const handleMenuScrollToBottom = () => {
     if (nextCursor && !isLoadingUsers) {
-      fetchUsers(nextCursor);
+      fetchUsers(searchTerm, nextCursor);
     }
   };
 
-  // Función para generar meses del año del ciclo lectivo (2025) hasta el mes actual
+  // Handler para búsqueda en tiempo real con debounce
+  const handleInputChange = (inputValue: string) => {
+    setSearchTerm(inputValue);
+
+    // Limpiar timeout anterior
+    if ((window as any).searchTimeout) {
+      clearTimeout((window as any).searchTimeout);
+    }
+
+    // Crear nuevo timeout para búsqueda
+    (window as any).searchTimeout = setTimeout(() => {
+      if (inputValue.trim()) {
+        fetchUsers(inputValue);
+      } else {
+        // Si borra el texto, cargar los primeros 20
+        fetchUsers();
+      }
+    }, 300); // 300ms de debounce
+  };
+
+  // Función para generar meses del ciclo lectivo 2025 hasta el mes actual
   const generarMesesDelAnio = () => {
     const meses: string[] = [];
-    const cicloLectivo = 2025;
+    const cicloLectivo = 2025; // Ciclo lectivo fijo
     const fechaActual = new Date();
     const añoActual = fechaActual.getFullYear();
     const mesActualNumero = fechaActual.getMonth() + 1; // 1-12
 
-    // Si estamos en el año del ciclo lectivo, generar hasta el mes actual
-    // Si ya pasó el ciclo, generar todos los 12 meses
-    const ultimoMes = añoActual === cicloLectivo ? mesActualNumero : 12;
-
-    for (let mes = 1; mes <= ultimoMes; mes++) {
-      const mesStr = mes.toString().padStart(2, '0');
-      meses.push(`${cicloLectivo}-${mesStr}`);
+    // Si estamos en 2025, generar meses desde enero hasta el mes actual
+    if (añoActual === cicloLectivo) {
+      for (let mes = 1; mes <= mesActualNumero; mes++) {
+        const mesStr = mes.toString().padStart(2, '0');
+        meses.push(`${cicloLectivo}-${mesStr}`);
+      }
     }
+    // Si estamos después de 2025, generar todos los meses de 2025
+    else if (añoActual > cicloLectivo) {
+      for (let mes = 1; mes <= 12; mes++) {
+        const mesStr = mes.toString().padStart(2, '0');
+        meses.push(`${cicloLectivo}-${mesStr}`);
+      }
+    }
+    // Si estamos antes de 2025 (2024 o anterior), no generar meses
+    // No debería pasar, pero por si acaso
+
     return meses;
   };
 
-  // Función para buscar alumno por DNI en los usuarios cargados
-  const buscarAlumnoPorDNI = async (silent = false) => {
-    if (!dniBusqueda.trim()) {
-      if (!silent) alert("Por favor ingresa un DNI");
+  // Función para manejar la selección de alumno en el buscador
+  const handleAlumnoBusquedaChange = async (selectedOption: { value: number; label: string } | null) => {
+    if (!selectedOption) {
+      // Si se limpia la selección, resetear todo
+      setAlumnoSeleccionadoParaBusqueda(null);
+      setAlumnoEncontrado(null);
+      setMostrarModalAlumno(false);
       return;
     }
 
+    // Actualizar el estado con la opción seleccionada
+    setAlumnoSeleccionadoParaBusqueda(selectedOption);
+
     try {
-      // Buscar usuario por DNI
-      const res = await fetch("http://localhost:8000/users/paginated/filtered-async", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-        body: JSON.stringify({
-          limit: 1,
-          dni: parseInt(dniBusqueda),
-        }),
-      });
+      const nombreCompleto = selectedOption.label;
 
-      if (!res.ok) {
-        if (!silent) alert("Error al buscar alumno");
-        return;
-      }
+      // Obtener pagos del usuario usando el nuevo endpoint con search
+      const response = await fetch(
+        `http://localhost:8000/payment/search?search=${encodeURIComponent(nombreCompleto)}&format=full`
+      );
 
-      const data = await res.json();
-
-      if (!data.users || data.users.length === 0) {
+      if (!response.ok) {
+        if (response.status === 404) {
+          toast.error("No se encontró ningún usuario con ese nombre", {
+            icon: '',
+          });
+        } else {
+          throw new Error("Error al obtener pagos del usuario");
+        }
         setAlumnoEncontrado(null);
         return;
       }
 
-      const usuario = data.users[0];
-      const nombreCompleto = `${usuario.firstname} ${usuario.lastname}`;
+      const data = await response.json();
 
-      // Filtrar pagos de este alumno
-      const pagosDeAlumno = pagos.filter(p => p.usuario === nombreCompleto);
+      // El formato 'full' retorna: { usuario: {...}, payments: [...], total_payments: n, next_cursor: ... }
+      let pagosFormateados: Pago[] = [];
 
-      if (pagosDeAlumno.length === 0) {
-        setAlumnoEncontrado(null);
-        return;
+      // Formatear pagos si existen
+      if (data.payments && data.payments.length > 0) {
+        pagosFormateados = data.payments.map((p: any) => ({
+          id: p.id,
+          amount: p.amount,
+          fecha_pago: p.fecha_pago,
+          mes_afectado: p.mes_afectado.slice(0, 7), // Formato YYYY-MM
+          usuario: p.usuario,
+          carrera: p.curso,
+        }));
       }
 
+      // Filtrar solo pagos del ciclo lectivo actual (2025)
+      const cicloLectivoActual = "2025";
+      const pagosCicloActual = pagosFormateados.filter((p: Pago) =>
+        p.mes_afectado?.startsWith(cicloLectivoActual)
+      );
+
+      // Calcular meses esperados y meses pendientes
       const mesesEsperados = generarMesesDelAnio();
-      const mesesPagados = pagosDeAlumno.map(p => p.mes_afectado);
-      const mesesDebe = mesesEsperados.filter(mes => !mesesPagados.includes(mes));
-      const totalPagado = pagosDeAlumno.reduce((acc, p) => acc + p.amount, 0);
+      const mesesPagados = pagosCicloActual.map((p: Pago) => p.mes_afectado);
+      const mesesDebe = mesesEsperados.filter((mes: string) => !mesesPagados.includes(mes));
+      const totalPagado = pagosCicloActual.reduce((acc: number, p: Pago) => acc + p.amount, 0);
       const alDia = mesesDebe.length === 0;
 
+      // Mostrar modal incluso si no tiene pagos
       setAlumnoEncontrado({
-        nombreAlumno: nombreCompleto,
-        pagos: pagosDeAlumno.sort((a, b) => a.mes_afectado.localeCompare(b.mes_afectado)),
+        nombreAlumno: data.usuario.nombre_completo,
+        pagos: pagosCicloActual.sort((a, b) => a.mes_afectado.localeCompare(b.mes_afectado)),
         totalPagado,
         mesesPagados,
         mesesDebe,
         alDia
       });
-      setMostrarMesesPendientes(false);
+      setMostrarMesesPendientes(pagosCicloActual.length === 0); // Expandir meses pendientes si no tiene pagos
+      setMostrarPagosRealizados(false);
       setMostrarModalAlumno(true);
     } catch (error) {
       console.error("Error al buscar alumno:", error);
-      if (!silent) alert("Error al buscar alumno");
+      toast.error("Error al buscar alumno. Por favor, intenta nuevamente.", {
+        icon: '',
+      });
     }
-  };
-
-  const limpiarBusqueda = () => {
-    setDniBusqueda("");
-    setAlumnoEncontrado(null);
-    setMostrarMesesPendientes(false);
-    setMostrarModalAlumno(false);
   };
 
   const cerrarModal = () => {
     setMostrarModalAlumno(false);
   };
-
-  // Búsqueda inteligente con debounce para DNI
-  useEffect(() => {
-    // Solo buscar si hay un DNI válido (mínimo 6 dígitos)
-    if (dniBusqueda.length >= 6) {
-      const timeoutId = setTimeout(() => {
-        buscarAlumnoPorDNI(true); // Silent = true para búsqueda automática
-      }, 500); // Esperar 500ms después de que el usuario deje de escribir
-
-      return () => clearTimeout(timeoutId);
-    } else if (dniBusqueda.length === 0) {
-      // Limpiar resultados si se borra el campo
-      limpiarBusqueda();
-    }
-  }, [dniBusqueda]);
-
-  // Auto-cargar curso cuando se selecciona un alumno
-  useEffect(() => {
-    if (usuarioPago) {
-      // Encontrar el usuario seleccionado en las opciones
-      const usuarioSeleccionado = opcionesUsuarios.find(op => op.value === parseInt(usuarioPago));
-
-      if (usuarioSeleccionado) {
-        const nombreCompleto = usuarioSeleccionado.label;
-
-        // Buscar los pagos de este alumno para obtener su curso
-        const pagosDelAlumno = pagos.filter(p => p.usuario === nombreCompleto);
-
-        if (pagosDelAlumno.length > 0) {
-          // Obtener el curso del pago más reciente
-          const pagoMasReciente = pagosDelAlumno.sort((a, b) =>
-            b.mes_afectado.localeCompare(a.mes_afectado)
-          )[0];
-
-          // Buscar el ID del curso en la lista de cursos
-          const cursoEncontrado = cursos.find(c => c.name === pagoMasReciente.carrera);
-
-          if (cursoEncontrado) {
-            setCursoPago(String(cursoEncontrado.id));
-          }
-        }
-      }
-    }
-  }, [usuarioPago, opcionesUsuarios, pagos, cursos]);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);
@@ -268,38 +252,16 @@ const Pagos = () => {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  // Escuchar evento personalizado de actualización de usuarios
-  useEffect(() => {
-    const handleUserUpdate = () => {
-      console.log("Evento de actualización de usuarios detectado en Pagos");
-      // Recargar lista de usuarios
-      setOpcionesUsuarios([]);
-      setNextCursor(null);
-      fetchUsers();
-    };
-
-    window.addEventListener('userListUpdated', handleUserUpdate);
-    return () => window.removeEventListener('userListUpdated', handleUserUpdate);
-  }, []);
-
   useEffect(() => {
     // Cargar primeros 20 usuarios
     fetchUsers();
-
-    fetch("http://localhost:8000/cursos/all")
-      .then(res => res.json())
-      .then(data => setCursos(Array.isArray(data) ? data : []))
-      .catch(err => {
-        console.error("Error al cargar cursos:", err);
-        setCursos([]);
-      });
 
     fetch("http://localhost:8000/payment/paginated")
       .then(res => res.json())
       .then(data => {
         // El endpoint devuelve { payments: [...], next_cursor: ... }
         if (data.payments && Array.isArray(data.payments)) {
-          const pagosFormateados = data.payments.map((p: PagoAPI) => ({
+          const pagosFormateados = data.payments.map((p: any) => ({
             id: p.id_pago,
             amount: p.monto,
             fecha_pago: p.fecha_de_pago,
@@ -310,8 +272,8 @@ const Pagos = () => {
 
           // Filtrar solo pagos del ciclo lectivo actual (2025)
           const cicloLectivoActual = "2025";
-          const pagosCicloActual = pagosFormateados.filter((pago: Pago) =>
-            pago.mes_afectado?.startsWith(cicloLectivoActual)
+          const pagosCicloActual = pagosFormateados.filter((p: Pago) =>
+            p.mes_afectado?.startsWith(cicloLectivoActual)
           );
 
           setPagos(pagosCicloActual);
@@ -326,8 +288,19 @@ const Pagos = () => {
   }, []);
 
   const registrarPago = async () => {
-    if (!usuarioPago || !cursoPago || !monto || !mesPago) {
-      alert("Por favor completa todos los campos");
+    if (!usuarioPago || !monto || !mesPago) {
+      toast.error("Por favor completa todos los campos", {
+        icon: '',
+      });
+      return;
+    }
+
+    // Validar que el mes sea del ciclo lectivo 2025
+    if (!mesPago.startsWith('2025-')) {
+      toast.error("Solo se pueden registrar pagos del ciclo lectivo 2025", {
+        icon: '',
+        duration: 5000,
+      });
       return;
     }
 
@@ -347,7 +320,7 @@ const Pagos = () => {
 
       if (userRes.ok) {
         const userData = await userRes.json();
-        const usuario = userData.users?.find((u: UsuarioAPI) => u.id === parseInt(usuarioPago));
+        const usuario = userData.users?.find((u: any) => u.id === parseInt(usuarioPago));
 
         if (usuario) {
           const username = `${usuario.firstname} ${usuario.lastname}`;
@@ -360,12 +333,15 @@ const Pagos = () => {
 
             if (pagosData.payments && Array.isArray(pagosData.payments)) {
               // Verificar si ya existe un pago para este alumno en este mes
-              const pagoDuplicado = pagosData.payments.find((p: PagoAPI) =>
+              const pagoDuplicado = pagosData.payments.find((p: any) =>
                 p.alumno === username && p.mes_pagado.slice(0, 7) === mesAfectado
               );
 
               if (pagoDuplicado) {
-                alert(`Error: Ya existe un pago registrado para ${username} en el mes ${mesAfectado}. No se pueden registrar pagos duplicados para el mismo mes.`);
+                toast.error(`Ya existe un pago registrado para ${username} en ${mesAfectado}`, {
+                  icon: '',
+                  duration: 5000,
+                });
                 return;
               }
             }
@@ -379,7 +355,6 @@ const Pagos = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           user_id: parseInt(usuarioPago),
-          curso_id: parseInt(cursoPago),
           amount: parseFloat(monto),
           affect_month: fechaAfectada,
         }),
@@ -389,40 +364,114 @@ const Pagos = () => {
 
       await res.json();
 
+      toast.success("Pago registrado exitosamente", {
+        icon: '',
+      });
+
       setUsuarioPago("");
-      setCursoPago("");
       setMonto("");
       setMesPago("");
-      window.location.reload();
+
+      // Recargar después de un pequeño delay para que se vea el toast
+      setTimeout(() => {
+        window.location.reload();
+      }, 1500);
     } catch (err) {
       console.error("Error al registrar pago:", err);
-      alert("Error al registrar el pago");
+      toast.error("Error al registrar el pago. Por favor, intenta nuevamente.", {
+        icon: '',
+      });
     }
   };
 
   const eliminarPago = async (id: number) => {
-    const confirmar = window.confirm("¿Estás seguro de que deseas eliminar este pago? Esta acción no se puede deshacer.");
+    console.log('Función eliminarPago llamada con ID:', id);
 
-    if (!confirmar) {
-      return;
-    }
+    // Mostrar toast de confirmación
+    toast((t) => (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ fontWeight: '600', fontSize: '15px' }}>
+          ¿Eliminar este pago?
+        </div>
+        <div style={{ fontSize: '14px', color: '#6b7280' }}>
+          Esta acción no se puede deshacer
+        </div>
+        <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              console.log('Click en Eliminar del toast, ID:', id);
+              toast.dismiss(t.id);
+              confirmarEliminacion(id);
+            }}
+            style={{
+              flex: 1,
+              padding: '8px 16px',
+              borderRadius: '6px',
+              border: 'none',
+              background: '#ef4444',
+              color: 'white',
+              fontWeight: '500',
+              cursor: 'pointer',
+              fontSize: '14px',
+            }}
+          >
+            Eliminar
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              console.log('Click en Cancelar del toast');
+              toast.dismiss(t.id);
+            }}
+            style={{
+              flex: 1,
+              padding: '8px 16px',
+              borderRadius: '6px',
+              border: '1px solid #d1d5db',
+              background: 'white',
+              color: '#374151',
+              fontWeight: '500',
+              cursor: 'pointer',
+              fontSize: '14px',
+            }}
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    ), {
+      duration: Infinity,
+      icon: '',
+    });
+  };
 
+  const confirmarEliminacion = async (id: number) => {
     try {
+      console.log(`Intentando eliminar pago con ID: ${id}`);
+
       const response = await fetch(`http://localhost:8000/payment/delete/${id}`, {
         method: "DELETE",
       });
 
+      console.log(`Respuesta del servidor - Status: ${response.status}`);
+
       if (!response.ok) {
-        throw new Error("Error al eliminar el pago");
+        const errorData = await response.json().catch(() => ({ detail: "Error desconocido" }));
+        console.error("Error en la respuesta:", errorData);
+        throw new Error(errorData.detail || "Error al eliminar el pago");
       }
+
+      const data = await response.json();
+      console.log("Pago eliminado exitosamente:", data);
 
       // Recargar la búsqueda del alumno si hay uno encontrado
       if (alumnoEncontrado) {
-        const pagosActualizados = alumnoEncontrado.pagos.filter(p => p.id !== id);
+        const pagosActualizados = alumnoEncontrado.pagos.filter((p: Pago) => p.id !== id);
         const mesesEsperados = generarMesesDelAnio();
-        const mesesPagados = pagosActualizados.map(p => p.mes_afectado);
-        const mesesDebe = mesesEsperados.filter(mes => !mesesPagados.includes(mes));
-        const totalPagado = pagosActualizados.reduce((acc, p) => acc + p.amount, 0);
+        const mesesPagados = pagosActualizados.map((p: Pago) => p.mes_afectado);
+        const mesesDebe = mesesEsperados.filter((mes: string) => !mesesPagados.includes(mes));
+        const totalPagado = pagosActualizados.reduce((acc: number, p: Pago) => acc + p.amount, 0);
         const alDia = mesesDebe.length === 0;
 
         setAlumnoEncontrado({
@@ -435,10 +484,16 @@ const Pagos = () => {
         });
       }
 
-      alert("Pago eliminado exitosamente");
-    } catch (error) {
+      toast.success("Pago eliminado exitosamente", {
+        icon: '',
+      });
+    } catch (error: any) {
       console.error("Error al eliminar pago:", error);
-      alert("Error al eliminar el pago. Por favor intenta nuevamente.");
+      const errorMessage = error?.message || "Error desconocido al eliminar el pago";
+      toast.error(`Error: ${errorMessage}`, {
+        icon: '',
+        duration: 5000,
+      });
     }
   };
 
@@ -467,35 +522,7 @@ const Pagos = () => {
     color: '#6b7280',
   };
 
-  const cardsGridStyle: React.CSSProperties = {
-    display: 'grid',
-    gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
-    gap: '20px',
-    marginBottom: '32px',
-  };
 
-  const statCardStyle: React.CSSProperties = {
-    background: 'white',
-    borderRadius: '12px',
-    padding: isMobile ? '20px' : '24px',
-    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-    border: '1px solid #e5e7eb',
-  };
-
-  const statLabelStyle: React.CSSProperties = {
-    fontSize: isMobile ? '13px' : '14px',
-    color: '#6b7280',
-    fontWeight: '500',
-    marginBottom: '8px',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-  };
-
-  const statValueBaseStyle: React.CSSProperties = {
-    fontSize: isMobile ? '28px' : '32px',
-    fontWeight: '600',
-  };
 
   const registroCardStyle: React.CSSProperties = {
     background: 'white',
@@ -518,7 +545,7 @@ const Pagos = () => {
 
   const formGridStyle: React.CSSProperties = {
     display: 'grid',
-    gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)',
+    gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
     gap: isMobile ? '12px' : '16px',
     marginBottom: '20px',
   };
@@ -532,12 +559,6 @@ const Pagos = () => {
     outline: 'none',
     transition: 'border-color 0.2s',
     width: '100%',
-  };
-
-  const selectStyle: React.CSSProperties = {
-    ...inputStyle,
-    cursor: 'pointer',
-    background: 'white',
   };
 
   const primaryButtonStyle: React.CSSProperties = {
@@ -555,39 +576,6 @@ const Pagos = () => {
     width: isMobile ? '100%' : 'auto',
   };
 
-  const tableContainerStyle: React.CSSProperties = {
-    background: 'white',
-    borderRadius: '12px',
-    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-    border: '1px solid #e5e7eb',
-    overflowX: 'auto',
-  };
-
-  const tableStyle: React.CSSProperties = {
-    width: '100%',
-    borderCollapse: 'collapse',
-  };
-
-  const theadStyle: React.CSSProperties = {
-    background: '#f9fafb',
-  };
-
-  const thStyle: React.CSSProperties = {
-    padding: isMobile ? '12px 16px' : '16px 20px',
-    textAlign: 'left',
-    fontSize: isMobile ? '13px' : '14px',
-    fontWeight: '600',
-    color: '#374151',
-    borderBottom: '2px solid #e5e7eb',
-  };
-
-  const tdStyle: React.CSSProperties = {
-    padding: isMobile ? '12px 16px' : '16px 20px',
-    fontSize: isMobile ? '13px' : '14px',
-    color: '#4b5563',
-    borderBottom: '1px solid #f3f4f6',
-  };
-
   const deleteButtonStyle: React.CSSProperties = {
     padding: '6px 14px',
     borderRadius: '6px',
@@ -601,12 +589,7 @@ const Pagos = () => {
     transition: 'all 0.2s',
   };
 
-  const emptyStateStyle: React.CSSProperties = {
-    textAlign: 'center',
-    padding: '64px 24px',
-    color: '#9ca3af',
-    fontSize: isMobile ? '14px' : '15px',
-  };
+
 
   const alumnoCardStyle: React.CSSProperties = {
     background: 'white',
@@ -710,13 +693,6 @@ const Pagos = () => {
     marginBottom: '16px',
   };
 
-  const searchFormStyle: React.CSSProperties = {
-    display: 'flex',
-    gap: '12px',
-    flexDirection: isMobile ? 'column' : 'row',
-    alignItems: isMobile ? 'stretch' : 'center',
-  };
-
   const collapseButtonStyle: React.CSSProperties = {
     padding: '8px 16px',
     borderRadius: '8px',
@@ -809,22 +785,26 @@ const Pagos = () => {
 
   return (
     <div style={containerStyle}>
+      {/* Toaster con z-index más alto que el modal */}
+      <Toaster
+        position="top-center"
+        toastOptions={{
+          style: {
+            zIndex: 10000, // Más alto que el modal (1000)
+          },
+        }}
+      />
+
       {/* Header */}
       <div style={headerContainerStyle}>
+        <h1 style={headerTitleStyle}> Gestión de Pagos</h1>
         <p style={headerSubtitleStyle}>Administra pagos y cuotas de manera eficiente</p>
       </div>
 
-      {/* Contenedor principal con layout 70/30 */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : '70% 30%',
-        gap: '20px',
-        marginBottom: '32px',
-      }}>
-        {/* Formulario de registro */}
-        <div style={registroCardStyle}>
+      {/* Formulario de registro */}
+      <div style={registroCardStyle}>
         <h2 style={registroTitleStyle}>
-           Registrar Nuevo Pago
+          Registrar Nuevo Pago
         </h2>
 
         <div style={formGridStyle}>
@@ -832,12 +812,13 @@ const Pagos = () => {
             options={opcionesUsuarios}
             value={opcionesUsuarios.find(op => op.value === parseInt(usuarioPago)) || null}
             onChange={(selectedOption) => setUsuarioPago(selectedOption ? String(selectedOption.value) : "")}
+            onInputChange={handleInputChange}
             onMenuScrollToBottom={handleMenuScrollToBottom}
             placeholder=" Buscar y seleccionar alumno..."
             isClearable
             isSearchable
             isLoading={isLoadingUsers}
-            loadingMessage={() => "Cargando más alumnos..."}
+            loadingMessage={() => "Buscando alumnos..."}
             noOptionsMessage={() => "No se encontraron alumnos"}
             styles={{
               control: (base, state) => ({
@@ -867,27 +848,6 @@ const Pagos = () => {
             }}
           />
 
-          <select
-            value={cursoPago}
-            onChange={e => setCursoPago(e.target.value)}
-            style={{
-              ...selectStyle,
-              backgroundColor: cursoPago && usuarioPago ? '#f3f4f6' : 'white',
-              cursor: cursoPago && usuarioPago ? 'not-allowed' : 'pointer',
-              opacity: cursoPago && usuarioPago ? 0.7 : 1,
-            }}
-            disabled={!!(cursoPago && usuarioPago)}
-            onFocus={(e) => e.currentTarget.style.borderColor = '#2563eb'}
-            onBlur={(e) => e.currentTarget.style.borderColor = '#d1d5db'}
-          >
-            <option value=""> Seleccionar curso</option>
-            {cursos.map(c => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
           <input
             type="number"
             placeholder=" Monto"
@@ -902,124 +862,97 @@ const Pagos = () => {
             type="month"
             value={mesPago}
             onChange={e => setMesPago(e.target.value)}
-            style={inputStyle}
             min="2025-01"
             max="2025-12"
-            placeholder="Seleccionar mes"
+            style={inputStyle}
             onFocus={(e) => e.currentTarget.style.borderColor = '#2563eb'}
             onBlur={(e) => e.currentTarget.style.borderColor = '#d1d5db'}
           />
         </div>
 
-          <button
-            onClick={registrarPago}
-            style={primaryButtonStyle}
-            onMouseEnter={(e) => e.currentTarget.style.background = '#059669'}
-            onMouseLeave={(e) => e.currentTarget.style.background = '#10b981'}
-          >
-             Registrar Pago
-          </button>
-        </div>
-
-        {/* Formulario de búsqueda por DNI */}
-        <div style={searchCardStyle}>
-          <h2 style={searchTitleStyle}>
-           Buscar Alumno
-          </h2>
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '12px'
-        }}>
-          <div style={{ position: 'relative' }}>
-            <input
-              type="number"
-              placeholder="Ingrese DNI (búsqueda automática)"
-              value={dniBusqueda}
-              onChange={(e) => setDniBusqueda(e.target.value)}
-              style={{ ...inputStyle, width: '100%' }}
-              onFocus={(e) => e.currentTarget.style.borderColor = '#2563eb'}
-              onBlur={(e) => e.currentTarget.style.borderColor = '#d1d5db'}
-            />
-            {dniBusqueda && (
-              <button
-                onClick={limpiarBusqueda}
-                style={{
-                  position: 'absolute',
-                  right: '12px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  padding: '4px 8px',
-                  border: 'none',
-                  background: 'transparent',
-                  color: '#9ca3af',
-                  cursor: 'pointer',
-                  fontSize: '18px',
-                  lineHeight: '1',
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.color = '#ef4444'}
-                onMouseLeave={(e) => e.currentTarget.style.color = '#9ca3af'}
-              >
-                ✕
-              </button>
-            )}
-          </div>
-          {dniBusqueda && dniBusqueda.length < 6 && (
-            <p style={{ fontSize: '12px', color: '#9ca3af', margin: 0 }}>
-              Ingrese al menos 6 dígitos para buscar
-            </p>
-          )}
-        </div>
+        <button
+          onClick={registrarPago}
+          style={primaryButtonStyle}
+          onMouseEnter={(e) => e.currentTarget.style.background = '#059669'}
+          onMouseLeave={(e) => e.currentTarget.style.background = '#10b981'}
+        >
+           Registrar Pago
+        </button>
       </div>
-    </div>
 
-      {/* Sección expandible con información del alumno */}
+      {/* Buscador de alumno por nombre */}
+      <div style={searchCardStyle}>
+        <h2 style={searchTitleStyle}>
+           Buscar Historial de Pagos
+        </h2>
+        <p style={{ fontSize: isMobile ? '13px' : '14px', color: '#6b7280', marginBottom: '16px' }}>
+          Selecciona un alumno para ver su historial de pagos del ciclo lectivo 2025
+        </p>
+        <Select
+          options={opcionesUsuarios}
+          value={alumnoSeleccionadoParaBusqueda}
+          onChange={handleAlumnoBusquedaChange}
+          onInputChange={handleInputChange}
+          onMenuScrollToBottom={handleMenuScrollToBottom}
+          placeholder="🔍 Buscar y seleccionar alumno..."
+          isClearable
+          isSearchable
+          isLoading={isLoadingUsers}
+          loadingMessage={() => "Buscando alumnos..."}
+          noOptionsMessage={() => "No se encontraron alumnos"}
+          styles={{
+            control: (base, state) => ({
+              ...base,
+              padding: isMobile ? '2px 6px' : '4px 8px',
+              borderRadius: '8px',
+              border: state.isFocused ? '1px solid #2563eb' : '1px solid #d1d5db',
+              boxShadow: 'none',
+              fontSize: isMobile ? '14px' : '15px',
+              fontFamily: 'inherit',
+              '&:hover': {
+                borderColor: '#d1d5db',
+              }
+            }),
+            menu: (base) => ({
+              ...base,
+              borderRadius: '8px',
+              marginTop: '4px',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+            }),
+            option: (base, state) => ({
+              ...base,
+              backgroundColor: state.isSelected ? '#10b981' : state.isFocused ? '#f3f4f6' : 'white',
+              color: state.isSelected ? 'white' : '#374151',
+              cursor: 'pointer',
+            }),
+          }}
+        />
+      </div>
+
+      {/* Modal con información del alumno */}
       {mostrarModalAlumno && alumnoEncontrado && (
-        <div style={{
-          background: '#ffffff',
-          borderRadius: '12px',
-          padding: isMobile ? '24px' : '32px',
-          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
-          border: '1px solid #e5e7eb',
-          marginBottom: '32px',
-          transition: 'all 0.3s ease-out',
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            marginBottom: '24px',
-            paddingBottom: '16px',
-            borderBottom: '1px solid #e5e7eb',
-          }}>
-            <div>
+        <div style={modalOverlayStyle} onClick={cerrarModal}>
+          <div style={modalContentStyle} onClick={(e) => e.stopPropagation()}>
+            {/* Header del modal */}
+            <div style={modalHeaderStyle}>
               <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: '600', color: '#111827', marginBottom: '8px' }}>
                  Historial de Pagos
               </h2>
               <p style={{ fontSize: isMobile ? '14px' : '16px', color: '#6b7280' }}>
                 Detalles completos del alumno
               </p>
+              <button
+                onClick={cerrarModal}
+                style={closeButtonStyle}
+                onMouseEnter={(e) => e.currentTarget.style.background = '#fecaca'}
+                onMouseLeave={(e) => e.currentTarget.style.background = '#fee2e2'}
+              >
+                ✕
+              </button>
             </div>
-            <button
-              onClick={cerrarModal}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                fontSize: '24px',
-                cursor: 'pointer',
-                color: '#9ca3af',
-                padding: '4px 8px',
-                lineHeight: '1',
-                transition: 'all 0.2s',
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = '#f3f4f6'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-            >
-              ✕
-            </button>
-          </div>
 
-          <div>
+            {/* Body del modal */}
+            <div style={modalBodyStyle}>
               {/* Información del alumno */}
               <div style={{ ...alumnoCardStyle, boxShadow: 'none', border: 'none', padding: 0, marginBottom: '24px' }}>
                 <div style={alumnoHeaderStyle}>
@@ -1045,7 +978,7 @@ const Pagos = () => {
                     onMouseLeave={(e) => e.currentTarget.style.borderBottomColor = 'transparent'}
                   >
                     <span>{mostrarPagosRealizados ? '▼' : '▶'}</span>
-                    <span>Pagos Realizados ({alumnoEncontrado.pagos.length})</span>
+                    <span> Pagos Realizados ({alumnoEncontrado.pagos.length})</span>
                   </a>
 
                   {mostrarPagosRealizados && (
@@ -1053,14 +986,10 @@ const Pagos = () => {
                       {alumnoEncontrado.pagos.map((pago) => (
                         <div key={pago.id} style={pagoItemStyle}>
                           <div style={mesLabelStyle}>
-                            {(() => {
-                              const [año, mes] = pago.mes_afectado.split('-');
-                              const fecha = new Date(parseInt(año), parseInt(mes) - 1, 15);
-                              return fecha.toLocaleDateString('es-AR', {
-                                month: 'long',
-                                year: 'numeric'
-                              });
-                            })()}
+                            {new Date(pago.mes_afectado + '-01').toLocaleDateString('es-AR', {
+                              month: 'long',
+                              year: 'numeric'
+                            })}
                           </div>
                           <div style={montoStyle}>
                             ${pago.amount.toLocaleString('es-AR')}
@@ -1072,7 +1001,11 @@ const Pagos = () => {
                             {new Date(pago.fecha_pago).toLocaleDateString('es-AR')}
                           </div>
                           <button
-                            onClick={() => eliminarPago(pago.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              console.log('Click en botón eliminar, ID:', pago.id);
+                              eliminarPago(pago.id);
+                            }}
                             style={{
                               ...deleteButtonStyle,
                               width: '100%',
@@ -1083,7 +1016,7 @@ const Pagos = () => {
                             onMouseEnter={(e) => e.currentTarget.style.background = '#fecaca'}
                             onMouseLeave={(e) => e.currentTarget.style.background = '#fee2e2'}
                           >
-                            Eliminar
+                             Eliminar
                           </button>
                         </div>
                       ))}
@@ -1114,14 +1047,10 @@ const Pagos = () => {
                         <div style={mesesDebeListStyle}>
                           {alumnoEncontrado.mesesDebe.map((mes) => (
                             <span key={mes} style={mesDebeBadgeStyle}>
-                              {(() => {
-                                const [año, mesNum] = mes.split('-');
-                                const fecha = new Date(parseInt(año), parseInt(mesNum) - 1, 15);
-                                return fecha.toLocaleDateString('es-AR', {
-                                  month: 'long',
-                                  year: 'numeric'
-                                });
-                              })()}
+                              {new Date(mes + '-01').toLocaleDateString('es-AR', {
+                                month: 'long',
+                                year: 'numeric'
+                              })}
                             </span>
                           ))}
                         </div>
@@ -1130,6 +1059,7 @@ const Pagos = () => {
                   </div>
                 )}
               </div>
+            </div>
           </div>
         </div>
       )}

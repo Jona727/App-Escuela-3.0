@@ -15,21 +15,37 @@ const MisPagos = () => {
 
   const mesActual = new Date().toISOString().slice(0, 7);
 
-  // Función para generar meses esperados del año actual hasta el mes actual
+  // Función para generar meses esperados del ciclo lectivo 2025 hasta el mes actual
   const generarMesesDelAnio = () => {
     const meses: string[] = [];
-    const añoActual = new Date().getFullYear();
-    const mesActualNumero = new Date().getMonth() + 1; // 1-12
+    const cicloLectivo = 2025; // Ciclo lectivo fijo
+    const fechaActual = new Date();
+    const añoActual = fechaActual.getFullYear();
+    const mesActualNumero = fechaActual.getMonth() + 1; // 1-12
 
-    for (let mes = 1; mes <= mesActualNumero; mes++) {
-      const mesStr = mes.toString().padStart(2, '0');
-      meses.push(`${añoActual}-${mesStr}`);
+    // Si estamos en 2025, generar meses desde enero hasta el mes actual
+    if (añoActual === cicloLectivo) {
+      for (let mes = 1; mes <= mesActualNumero; mes++) {
+        const mesStr = mes.toString().padStart(2, '0');
+        meses.push(`${cicloLectivo}-${mesStr}`);
+      }
     }
+    // Si estamos después de 2025, generar todos los meses de 2025
+    else if (añoActual > cicloLectivo) {
+      for (let mes = 1; mes <= 12; mes++) {
+        const mesStr = mes.toString().padStart(2, '0');
+        meses.push(`${cicloLectivo}-${mesStr}`);
+      }
+    }
+    // Si estamos antes de 2025 (2024 o anterior), no generar meses
+
     return meses;
   };
 
   const mesesEsperados = generarMesesDelAnio();
-  const mesesPagados = pagos.map(p => p.mes_afectado);
+  // Filtrar solo pagos del ciclo lectivo 2025
+  const pagosCicloActual = pagos.filter(p => p.mes_afectado.startsWith('2025'));
+  const mesesPagados = pagosCicloActual.map(p => p.mes_afectado);
   const mesesPendientes = mesesEsperados.filter(mes => !mesesPagados.includes(mes));
   const alDia = mesesPendientes.length === 0;
 
@@ -79,7 +95,14 @@ const MisPagos = () => {
       }
     };
 
+    // Cargar pagos inmediatamente
     fetchPagos();
+
+    // Configurar polling para actualizar cada 30 segundos
+    const intervalId = setInterval(fetchPagos, 30000); // 30000ms = 30 segundos
+
+    // Limpiar el intervalo cuando el componente se desmonte
+    return () => clearInterval(intervalId);
   }, []);
 
   // Estilos (idénticos a Pagos.tsx)
@@ -216,9 +239,9 @@ const MisPagos = () => {
 
       {/* Tabla de pagos */}
       <div style={tableContainerStyle}>
-        {pagos.length === 0 ? (
+        {pagosCicloActual.length === 0 ? (
           <div style={emptyStateStyle}>
-             No hay pagos registrados todavía
+             No hay pagos registrados todavía para el ciclo lectivo 2025
           </div>
         ) : (
           <table style={tableStyle}>
@@ -231,7 +254,7 @@ const MisPagos = () => {
               </tr>
             </thead>
             <tbody>
-              {pagos
+              {pagosCicloActual
                 .sort((a, b) => new Date(b.fecha_pago).getTime() - new Date(a.fecha_pago).getTime())
                 .map(p => (
                   <tr key={p.id}>
