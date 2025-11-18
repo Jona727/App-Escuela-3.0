@@ -189,11 +189,18 @@ function User() {
 
     if (res.ok) {
       setMsg(modoEdicion ? "Usuario actualizado correctamente" : "Usuario creado correctamente");
+      console.log("Usuario guardado correctamente, disparando evento userListUpdated");
       fetchUsuarios(undefined, true);
+
+      // Disparar evento personalizado para notificar a otras vistas
+      window.dispatchEvent(new Event('userListUpdated'));
+      console.log("Evento userListUpdated disparado");
+
       limpiar();
       setTimeout(() => setShowCreateModal(false), 1500);
     } else {
       setMsg(data.message || "Error al guardar usuario");
+      console.error("Error al guardar usuario:", data);
     }
   };
 
@@ -229,6 +236,10 @@ function User() {
     if (res.ok) {
       setMsg("Usuario eliminado correctamente");
       fetchUsuarios(undefined, true);
+
+      // Disparar evento personalizado para notificar a otras vistas
+      window.dispatchEvent(new Event('userListUpdated'));
+
       setTimeout(() => setMsg(""), 3000);
     } else {
       setMsg(data.message || "Error al eliminar");

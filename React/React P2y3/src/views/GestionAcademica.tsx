@@ -355,7 +355,7 @@ const GestionAcademica = () => {
   const deleteButtonStyle: React.CSSProperties = {
     padding: '6px 12px',
     borderRadius: '6px',
-    border: '1px solid #d1d5db',
+    border: '1px solid #e5e7eb',
     fontSize: '12px',
     fontWeight: '500',
     cursor: 'pointer',
@@ -409,7 +409,7 @@ const GestionAcademica = () => {
     fontSize: '13px',
     fontWeight: '500',
     background: 'transparent',
-    color: '#111827',
+    color: '#000000',
     flex: 1,
   };
 
@@ -549,7 +549,7 @@ const GestionAcademica = () => {
                       onMouseLeave={(e) => {
                         e.currentTarget.style.background = 'transparent';
                         e.currentTarget.style.color = '#6b7280';
-                        e.currentTarget.style.borderColor = '#d1d5db';
+                        e.currentTarget.style.borderColor = '#e5e7eb';
                       }}
                     >
                       Eliminar
@@ -617,7 +617,7 @@ const GestionAcademica = () => {
                       onMouseLeave={(e) => {
                         e.currentTarget.style.background = 'transparent';
                         e.currentTarget.style.color = '#6b7280';
-                        e.currentTarget.style.borderColor = '#d1d5db';
+                        e.currentTarget.style.borderColor = '#e5e7eb';
                       }}
                     >
                       Eliminar
@@ -674,7 +674,7 @@ const GestionAcademica = () => {
               <button
                 style={buttonStyle}
                 onClick={asignarCarreraACurso}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#ffffffff'}
+                onMouseEnter={(e) => e.currentTarget.style.background = '#059669'}
                 onMouseLeave={(e) => e.currentTarget.style.background = '#10b981'}
               >
                 Asignar
@@ -715,7 +715,7 @@ const GestionAcademica = () => {
                               onMouseLeave={(e) => {
                                 e.currentTarget.style.background = 'transparent';
                                 e.currentTarget.style.color = '#6b7280';
-                                e.currentTarget.style.borderColor = '#d1d5db';
+                                e.currentTarget.style.borderColor = '#e5e7eb';
                               }}
                             >
                               Eliminar

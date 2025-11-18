@@ -88,8 +88,8 @@ const Pagos = () => {
     setIsLoadingUsers(true);
     try {
       const url = lastSeenId
-        ? `http://localhost:8000/users/all?limit=20&last_seen_id=${lastSeenId}`
-        : `http://localhost:8000/users/all?limit=20`;
+        ? `http://localhost:8000/users/all?limit=20&last_seen_id=${lastSeenId}&user_type=Alumno`
+        : `http://localhost:8000/users/all?limit=20&user_type=Alumno`;
 
       const response = await fetch(url, {
         headers: {
@@ -266,6 +266,20 @@ const Pagos = () => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  // Escuchar evento personalizado de actualización de usuarios
+  useEffect(() => {
+    const handleUserUpdate = () => {
+      console.log("Evento de actualización de usuarios detectado en Pagos");
+      // Recargar lista de usuarios
+      setOpcionesUsuarios([]);
+      setNextCursor(null);
+      fetchUsers();
+    };
+
+    window.addEventListener('userListUpdated', handleUserUpdate);
+    return () => window.removeEventListener('userListUpdated', handleUserUpdate);
   }, []);
 
   useEffect(() => {

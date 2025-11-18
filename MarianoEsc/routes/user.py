@@ -20,19 +20,26 @@ def welcome():
 
 
 @user.get("/users/all")
-def obtener_usuarios(   
+def obtener_usuarios(
    req: Request,
    limit: int = Query(20, gt=0, le=100),
    last_seen_id: Optional[int] = Query(None),
+   user_type: Optional[str] = Query(None),
 ):
+    db = Session()
     try:
         has_access = Security.verify_token(req.headers)
         if "iat" in has_access:
             query = (
-                session.query(User)
+                db.query(User)
+                .join(User.userdetail)
                 .options(joinedload(User.userdetail))
                 .order_by(User.id)
             )
+
+            # Filtrar por tipo de usuario si se proporciona
+            if user_type:
+                query = query.filter(UserDetail.type.ilike(f"%{user_type}%"))
 
             if last_seen_id is not None:
                 query = query.filter(User.id > last_seen_id)
@@ -58,6 +65,9 @@ def obtener_usuarios(
                         "curso": curso_name,
                     }
                     usuarios_con_detalles.append(usuario_con_detalle)
+                else:
+                    # Log usuarios sin userdetail para debugging
+                    print(f"Usuario sin userdetail: ID={usuario.id}, username={usuario.username}")
 
             next_cursor = (
                 usuarios_con_detalles[-1]["id"]
@@ -66,7 +76,7 @@ def obtener_usuarios(
             )
 
             return JSONResponse(
-                status_code=200, 
+                status_code=200,
                 content={"users": usuarios_con_detalles, "next_cursor": next_cursor}
             )
         else:
@@ -75,11 +85,15 @@ def obtener_usuarios(
                 content=has_access
             )
     except Exception as e:
+        db.rollback()
         print("Error al obtener usuarios:", e)
+        import traceback
+        traceback.print_exc()
         return JSONResponse(
             status_code=500, content={"detail": "Error al obtener usuarios"}
         )
-
+    finally:
+        db.close()
 @user.post("/users/paginated/filtered-async")
 async def get_users_paginated_filtered_async(req: Request, body: InputPaginatedRequest):
     db = Session()
@@ -170,9 +184,10 @@ async def get_users_paginated_filtered_async(req: Request, body: InputPaginatedR
    
 @user.post("/users/signup")
 def signup_user(us: SignupUser):
+    db = Session()
     try:
         # VERIFICA
-        existing_user = session.query(User).filter(
+        existing_user = db.query(User).filter(
             (User.username == us.username) | (User.email == us.email)
         ).first()
         if existing_user:
@@ -180,19 +195,19 @@ def signup_user(us: SignupUser):
 
         # Crear el USUARIO
         new_user = User(username=us.username, password=us.password, email=us.email)
-        session.add(new_user)
-        session.commit()
+        db.add(new_user)
+        db.flush()  # Flush para obtener el ID sin commit completo
 
         # Crea UserDetail.
         new_user_detail = UserDetail(
             dni=us.dni,
             firstName=us.firstname,
             lastName=us.lastname,
-            type=us.type, 
+            type=us.type,
             user_id=new_user.id
         )
-        session.add(new_user_detail)
-        session.commit()
+        db.add(new_user_detail)
+        db.commit()  # Commit único para ambas operaciones
 
         return {
             "status": "success",
@@ -204,12 +219,14 @@ def signup_user(us: SignupUser):
         }
 
     except Exception as ex:
-        print("Error -->", ex)
-        session.rollback()
+        print("Error en signup -->", ex)
+        import traceback
+        traceback.print_exc()
+        db.rollback()
         return JSONResponse(status_code=500, content={"status": "error", "message": "Error interno del servidor"})
 
     finally:
-        session.close()
+        db.close()
 
 @user.post("/users/loginUser")
 def login_user(us: InputLogin):
@@ -279,33 +296,36 @@ def addCurso(req: Request, ins: InputUserAddCurso):
 
 @user.delete("/users/{user_id}")
 def eliminar_usuario(user_id: int, req: Request):
+    db = Session()
     try:
         # Verificamos el token
         token_data = Security.verify_token(req.headers)
         if token_data.get("status") == "error":
             return JSONResponse(status_code=401, content=token_data)
 
-        user = session.query(User).filter(User.id == user_id).first()
+        user = db.query(User).filter(User.id == user_id).first()
         if not user:
             return JSONResponse(status_code=404, content={"status": "error", "message": "Usuario no encontrado"})
 
         # Eliminar detalles asociados
-        user_detail = session.query(UserDetail).filter(UserDetail.user_id == user.id).first()
+        user_detail = db.query(UserDetail).filter(UserDetail.user_id == user.id).first()
         if user_detail:
-            session.delete(user_detail)
+            db.delete(user_detail)
 
-        session.delete(user)
-        session.commit()
+        db.delete(user)
+        db.commit()
 
         return {"status": "success", "message": "Usuario eliminado correctamente"}
 
     except Exception as e:
-        session.rollback()
+        db.rollback()
         print("Error al eliminar usuario:", e)
+        import traceback
+        traceback.print_exc()
         return JSONResponse(status_code=500, content={"status": "error", "message": "Error interno del servidor"})
 
     finally:
-        session.close()
+        db.close()
 
 
 @user.get("/user/career/{_username}")
@@ -353,19 +373,20 @@ def get_user_profile(user_id: int):
 
 @user.put("/users/profile/{user_id}")
 def update_user_profile(user_id: int, profile: UpdateUser, req: Request):
+    db = Session()
     try:
         # Verificar token
         token_data = Security.verify_token(req.headers)
         if token_data.get("status") == "error":
             return JSONResponse(status_code=401, content=token_data)
 
-        user = session.query(User).filter(User.id == user_id).first()
+        user = db.query(User).filter(User.id == user_id).first()
         if not user:
             return JSONResponse(status_code=404, content={"status": "error", "message": "Usuario no encontrado"})
 
         # Verificar si el username ya existe (excepto para el usuario actual)
         if profile.username != user.username:
-            existing_username = session.query(User).filter(
+            existing_username = db.query(User).filter(
                 User.username == profile.username,
                 User.id != user_id
             ).first()
@@ -374,7 +395,7 @@ def update_user_profile(user_id: int, profile: UpdateUser, req: Request):
 
         # Verificar si el email ya existe (excepto para el usuario actual)
         if profile.email != user.email:
-            existing_email = session.query(User).filter(
+            existing_email = db.query(User).filter(
                 User.email == profile.email,
                 User.id != user_id
             ).first()
@@ -386,11 +407,11 @@ def update_user_profile(user_id: int, profile: UpdateUser, req: Request):
         user.email = profile.email
 
         # Actualizar detalles del usuario
-        user_detail = session.query(UserDetail).filter(UserDetail.user_id == user.id).first()
+        user_detail = db.query(UserDetail).filter(UserDetail.user_id == user.id).first()
         if user_detail:
             # Verificar si el DNI ya existe (excepto para el usuario actual)
             if profile.dni != user_detail.dni:
-                existing_dni = session.query(UserDetail).filter(
+                existing_dni = db.query(UserDetail).filter(
                     UserDetail.dni == profile.dni,
                     UserDetail.user_id != user_id
                 ).first()
@@ -402,17 +423,19 @@ def update_user_profile(user_id: int, profile: UpdateUser, req: Request):
             user_detail.dni = profile.dni
             user_detail.type = profile.type
 
-        session.commit()
+        db.commit()
 
         return {"status": "success", "message": "Usuario actualizado correctamente"}
 
     except Exception as ex:
-        session.rollback()
+        db.rollback()
         print(f"Error al actualizar usuario: {ex}")
+        import traceback
+        traceback.print_exc()
         return JSONResponse(status_code=500, content={"status": "error", "message": "Error interno del servidor"})
 
     finally:
-        session.close()
+        db.close()
 
 @user.put("/users/change-password")
 def change_password(req: Request, data: ChangePasswordInput):
