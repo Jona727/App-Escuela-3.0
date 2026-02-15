@@ -1,13 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Users, DollarSign, Settings, FileText } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Users, GraduationCap, BookOpen, Loader2 } from 'lucide-react';
+
+// Interfaz para modelar la respuesta del backend
+interface AdminStatsInterface {
+  total_estudiantes: number;
+  estudiantes_cambio_porcentaje: number;
+  cursos_activos: number;
+  cursos_cambio_porcentaje: number;
+  pagos_del_mes: number;
+  pagos_cambio_porcentaje: number;
+  materias_totales: number;
+}
 
 const AdminDashboard = () => {
-  const navigate = useNavigate();
   const user = JSON.parse(localStorage.getItem("user") || "{}");
   const userName = user.firstname || user.firstName || "Administrador";
-
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
+  const [stats, setStats] = useState<AdminStatsInterface | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);
@@ -15,188 +25,199 @@ const AdminDashboard = () => {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  // Estilos compactos y profesionales
+  // Función para obtener las estadísticas del backend
+  const fetchAdminStats = async () => {
+    try {
+      setIsLoading(true);
+      const token = localStorage.getItem("token");
+      console.log("Fetching admin stats with token:", token ? "Token exists" : "No token");
+
+      const response = await fetch("http://localhost:8000/admin/stats", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      console.log("Response status:", response.status);
+      console.log("Response ok:", response.ok);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error("Error response:", errorText);
+        throw new Error(`Error al obtener las estadísticas: ${response.status}`);
+      }
+
+      const responseData = await response.json();
+      console.log("Stats data received:", responseData);
+      // El backend envía los datos dentro de un objeto "data"
+      setStats(responseData.data);
+    } catch (error) {
+      console.error("Error al cargar las estadísticas:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAdminStats();
+  }, []);
+
+  // Estilos
   const containerStyle: React.CSSProperties = {
     maxWidth: '1400px',
     margin: '0 auto',
-    padding: isMobile ? '24px' : '32px 40px',
+    padding: isMobile ? '40px 24px' : '60px 40px',
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
   };
 
-  const headerStyle: React.CSSProperties = {
-    marginBottom: '32px',
-    borderBottom: '1px solid #e5e7eb',
-    paddingBottom: '16px',
+  const welcomeCardStyle: React.CSSProperties = {
+    background: '#ffffff',
+    borderRadius: '12px',
+    padding: isMobile ? '32px 24px' : '40px',
+    boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
+    marginBottom: '48px',
   };
 
   const greetingStyle: React.CSSProperties = {
-    fontSize: '13px',
+    fontSize: isMobile ? '14px' : '16px',
     color: '#6b7280',
-    marginBottom: '4px',
-    fontWeight: '400',
+    marginBottom: '8px',
+    fontWeight: '500',
   };
 
   const userNameStyle: React.CSSProperties = {
-    fontSize: isMobile ? '24px' : '28px',
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: '4px',
-    letterSpacing: '-0.015em',
+    fontSize: isMobile ? '28px' : '36px',
+    fontWeight: '700',
+    color: '#10b981',
+    marginBottom: '8px',
+    letterSpacing: '-0.025em',
   };
 
   const subtitleStyle: React.CSSProperties = {
-    fontSize: '14px',
+    fontSize: isMobile ? '15px' : '16px',
     color: '#6b7280',
-    lineHeight: '1.5',
+    lineHeight: '1.6',
   };
 
-  const quickAccessGridStyle: React.CSSProperties = {
+  const sectionTitleStyle: React.CSSProperties = {
+    fontSize: isMobile ? '20px' : '24px',
+    fontWeight: '600',
+    color: '#111827',
+    marginBottom: '24px',
+    letterSpacing: '-0.02em',
+  };
+
+  const statsGridStyle: React.CSSProperties = {
     display: 'grid',
-    gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(280px, 1fr))',
+    gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)',
     gap: '20px',
+    marginBottom: '48px',
   };
 
-  const accessCardStyle: React.CSSProperties = {
+  const statCardStyle: React.CSSProperties = {
     background: '#ffffff',
     borderRadius: '12px',
-    padding: '20px',
-    boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)',
-    border: '1px solid #e5e7eb',
+    padding: '24px',
+    boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
     transition: 'all 0.2s',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '16px',
   };
 
-  const accessIconContainerStyle = (color: string): React.CSSProperties => ({
+  const statIconContainerStyle = (bgColor: string): React.CSSProperties => ({
     width: '48px',
     height: '48px',
-    borderRadius: '8px',
-    background: color,
+    borderRadius: '10px',
+    background: bgColor,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
+    marginBottom: '16px',
   });
 
-  const accessContentStyle: React.CSSProperties = {
-    flex: 1,
-  };
-
-  const accessTitleStyle: React.CSSProperties = {
-    fontSize: '15px',
-    fontWeight: '600',
+  const statValueStyle: React.CSSProperties = {
+    fontSize: isMobile ? '28px' : '32px',
+    fontWeight: '700',
     color: '#111827',
     marginBottom: '4px',
   };
 
-  const accessDescriptionStyle: React.CSSProperties = {
-    fontSize: '13px',
+  const statLabelStyle: React.CSSProperties = {
+    fontSize: '14px',
     color: '#6b7280',
+    marginBottom: '8px',
   };
+
+  const statChangeStyle = (isPositive: boolean): React.CSSProperties => ({
+    fontSize: '13px',
+    color: isPositive ? '#10b981' : '#ef4444',
+    fontWeight: '500',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '4px',
+  });
 
   return (
     <div style={containerStyle}>
-      {/* Header compacto */}
-      <div style={headerStyle}>
+      {/* Welcome Card */}
+      <div style={welcomeCardStyle}>
         <p style={greetingStyle}>Panel de Administración</p>
         <h1 style={userNameStyle}>{userName}</h1>
         <p style={subtitleStyle}>
-          Acceso rápido a las herramientas de gestión institucional
+          Gestiona estudiantes, cursos, pagos y toda la información de tu institución educativa.
         </p>
       </div>
 
-      {/* Acceso Rápido */}
-      <div style={quickAccessGridStyle}>
-        {/* Gestión de Usuarios */}
-        <div
-          style={accessCardStyle}
-          onClick={() => navigate('/user')}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)';
-          }}
-        >
-          <div style={accessIconContainerStyle('#dbeafe')}>
-            <Users size={24} style={{ color: '#3b82f6' }} />
+      {/* Estadísticas Principales */}
+      <h2 style={sectionTitleStyle}>Estadísticas Generales</h2>
+      <div style={statsGridStyle}>
+        {/* Total de Estudiantes */}
+        <div style={statCardStyle}>
+          <div style={statIconContainerStyle('#dbeafe')}>
+            <Users size={24} style={{ color: '#2563eb' }} />
           </div>
-          <div style={accessContentStyle}>
-            <h3 style={accessTitleStyle}>Usuarios</h3>
-            <p style={accessDescriptionStyle}>Gestionar alumnos y administradores</p>
-          </div>
+          <p style={statLabelStyle}>Total Estudiantes</p>
+          {isLoading ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '16px 0' }}>
+              <Loader2 size={20} style={{ color: '#6b7280', animation: 'spin 1s linear infinite' }} />
+              <span style={{ color: '#6b7280', fontSize: '14px' }}>Cargando...</span>
+            </div>
+          ) : (
+            <h3 style={statValueStyle}>{stats?.total_estudiantes || 0}</h3>
+          )}
         </div>
 
-        {/* Gestión Académica */}
-        <div
-          style={accessCardStyle}
-          onClick={() => navigate('/GestionAcademica')}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)';
-          }}
-        >
-          <div style={accessIconContainerStyle('#dcfce7')}>
-            <Settings size={24} style={{ color: '#10b981' }} />
+        {/* Cursos Activos */}
+        <div style={statCardStyle}>
+          <div style={statIconContainerStyle('#dcfce7')}>
+            <GraduationCap size={24} style={{ color: '#10b981' }} />
           </div>
-          <div style={accessContentStyle}>
-            <h3 style={accessTitleStyle}>Gestión Académica</h3>
-            <p style={accessDescriptionStyle}>Materias, cursos y asignaciones</p>
-          </div>
+          <p style={statLabelStyle}>Cursos Totales</p>
+          {isLoading ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '16px 0' }}>
+              <Loader2 size={20} style={{ color: '#6b7280', animation: 'spin 1s linear infinite' }} />
+              <span style={{ color: '#6b7280', fontSize: '14px' }}>Cargando...</span>
+            </div>
+          ) : (
+            <h3 style={statValueStyle}>{stats?.cursos_activos || 0}</h3>
+          )}
         </div>
 
-        {/* Pagos */}
-        <div
-          style={accessCardStyle}
-          onClick={() => navigate('/pagos')}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)';
-          }}
-        >
-          <div style={accessIconContainerStyle('#fef3c7')}>
-            <DollarSign size={24} style={{ color: '#f59e0b' }} />
+        {/* Materias Totales */}
+        <div style={statCardStyle}>
+          <div style={statIconContainerStyle('#e0e7ff')}>
+            <BookOpen size={24} style={{ color: '#6366f1' }} />
           </div>
-          <div style={accessContentStyle}>
-            <h3 style={accessTitleStyle}>Pagos</h3>
-            <p style={accessDescriptionStyle}>Registrar y consultar pagos</p>
-          </div>
-        </div>
-
-        {/* Inscripciones */}
-        <div
-          style={accessCardStyle}
-          onClick={() => navigate('/inscripciones')}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)';
-          }}
-        >
-          <div style={accessIconContainerStyle('#e0e7ff')}>
-            <FileText size={24} style={{ color: '#6366f1' }} />
-          </div>
-          <div style={accessContentStyle}>
-            <h3 style={accessTitleStyle}>Inscripciones</h3>
-            <p style={accessDescriptionStyle}>Inscribir alumnos a cursos</p>
-          </div>
+          <p style={statLabelStyle}>Materias Totales</p>
+          {isLoading ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '16px 0' }}>
+              <Loader2 size={20} style={{ color: '#6b7280', animation: 'spin 1s linear infinite' }} />
+              <span style={{ color: '#6b7280', fontSize: '14px' }}>Cargando...</span>
+            </div>
+          ) : (
+            <h3 style={statValueStyle}>{stats?.materias_totales || 0}</h3>
+          )}
         </div>
       </div>
+
     </div>
   );
 };
